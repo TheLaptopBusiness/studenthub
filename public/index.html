@@ -490,7 +490,7 @@ details.profile summary{cursor:pointer;font-weight:700}
       <div class="view-head rm-head">
         <div class="stack" style="gap:8px">
           <h2>My Dashboard</h2>
-          <p id="db-sub">Your enrollment checklist. Tick each step when it's done, and comment on any step if you're stuck. Your coaches see everything here.</p>
+          <p id="db-sub">Your whole setup at a glance. Tap any box to see exactly how to do it, then mark it done. Stuck? Ask a question right on that step.</p>
         </div>
         <span class="chip info" id="db-stage" style="justify-self:start;align-self:start">Loading…</span>
       </div>
@@ -507,19 +507,28 @@ details.profile summary{cursor:pointer;font-weight:700}
         </div>
         <div class="alert bad" id="db-overdue" hidden></div>
         <div class="alert good" id="db-gate" hidden><b>You're cleared to buy.</b> Every box is checked. Before you spend a dollar, send your first deal to <span id="db-gate-coach">your coach</span> for review, and do this for your first 5–7 deals.</div>
+        <div id="db-sections" class="board"></div>
+        <div class="db-low">
         <section class="card stack" id="db-msgs-card" style="gap:12px" aria-labelledby="db-msgs-h">
           <div class="row" style="justify-content:space-between"><h3 id="db-msgs-h" class="sec-h">Messages from your coaches</h3><span class="chip info" id="db-unread" hidden></span></div>
           <ul class="msgs" id="db-msgs"></ul>
           <button class="linkbtn" type="button" id="db-msgs-more" hidden>Show older messages</button>
         </section>
         <div class="callbar" id="db-call"><span><b>Group coaching call</b> Every Saturday at 6pm MT. The link is posted in the Skool community. Bring your questions and wins.</span></div>
-        <div id="db-sections" class="stack" style="gap:22px"></div>
         <section class="card stack" style="gap:12px" aria-labelledby="db-prof-h">
           <h3 id="db-prof-h" class="sec-h">My business at a glance</h3>
           <dl class="snap" id="db-snap"></dl>
         </section>
+        </div>
       </div>
     </section>
+
+    <div class="step-bg" id="step-bg" hidden></div>
+    <div class="step-dlg" id="step-dlg" role="dialog" aria-modal="true" aria-labelledby="sd-title" hidden>
+      <div class="sd-bar"><button class="sd-nav" type="button" id="step-prev" aria-label="Previous step">←</button><button class="sd-nav" type="button" id="step-next" aria-label="Next step">→</button><button class="sd-x" type="button" id="step-close" aria-label="Close">✕</button></div>
+      <div class="sd-body" id="step-body"></div>
+      <div class="sd-foot" id="step-foot" hidden></div>
+    </div>
 
     <!-- COACH -->
     <section class="view" id="view-coach" role="tabpanel" aria-labelledby="tab-coach" hidden>
@@ -1808,7 +1817,7 @@ function itemNode(i){
   }
   const err = el("p", "err"); err.hidden = true; err.setAttribute("role", "alert"); body.append(err);
   const n = (i.comments || []).length;
-  const tg = el("button", "linkbtn", n ? `Comments (${n})` : "Ask a question about this step"); tg.type = "button";
+  const tg = el("button", "linkbtn", n ? `Questions and answers (${n})` : "Ask a question about this step"); tg.type = "button";
   tg.setAttribute("aria-expanded", String(dash.open.has(i.key)));
   body.append(tg);
   if(dash.open.has(i.key)) body.append(threadNode(i));
@@ -1873,28 +1882,8 @@ function renderDash(){
   $("#db-overdue").innerHTML = od.length ? `<b>${od.length === 1 ? "1 step is" : od.length + " steps are"} past due:</b> ${od.map(i => esc(i.title)).join(", ")}. Knock ${od.length === 1 ? "it" : "them"} out today, or comment on the step if you're stuck and we'll help.` : "";
   $("#db-gate").hidden = !d.gate_open;
   renderMsgs();
-  const wrap = $("#db-sections"); wrap.innerHTML = "";
-  const cur = (d.sections.find(s => s.status !== "complete") || {}).n || null;
-  if(!dash.secOpen) dash.secOpen = new Set(cur ? [cur] : []);
-  if(dash.cur !== null && cur !== dash.cur){ if(dash.cur) dash.secOpen.delete(dash.cur); if(cur){ dash.secOpen.add(cur); dash.animSec = cur; } }
-  dash.cur = cur;
-  for(const s of d.sections){
-    const open = dash.secOpen.has(s.n);
-    const sec = el("section", "dsec" + (open ? " open" : "") + (open && dash.animSec === s.n ? " anim" : "") + (s.status === "complete" ? " complete" : "") + (s.n === cur ? " current" : "")); sec.id = "sec-" + s.n;
-    const h = document.createElement("header");
-    const tg = el("button", "sec-tg"); tg.type = "button"; tg.setAttribute("aria-expanded", String(open)); tg.setAttribute("aria-controls", "secb-" + s.n);
-    const num = el("span", "sec-num", s.status === "complete" ? "✓" : String(s.n));
-    const ttl = el("span", "sec-ttl"); ttl.append(el("h3", null, s.title), el("span", "n", s.status === "complete" ? `All ${s.total} done` : `${s.done} of ${s.total} done`));
-    tg.append(num, ttl, el("span", "chip " + SEC_CHIP[s.status][0], s.n === cur && s.status !== "attention" ? "You're here" : SEC_CHIP[s.status][1]), el("span", "chev", ""));
-    tg.addEventListener("click", () => { if(dash.secOpen.has(s.n)) dash.secOpen.delete(s.n); else { dash.secOpen.add(s.n); dash.animSec = s.n; } renderDash(); });
-    h.append(tg); sec.append(h);
-    const body = el("div", "sec-body"); body.id = "secb-" + s.n;
-    const inner = el("div", "sec-inner");
-    if(open) for(const i of d.items.filter(x => x.section === s.n)) inner.append(itemNode(i));
-    body.append(inner); sec.append(body);
-    wrap.append(sec);
-  }
-  dash.animSec = null;
+  renderBoard(d);
+  if(dash.openKey) renderStep();
   const snap = $("#db-snap"); snap.innerHTML = "";
   const rows = [["Business name", p.business_name], ["Domain", p.domain], ["Logo", p.logo_url, true], ["Website", p.website_url, true], ["Accountability partner", p.partner],
     ["Tier", p.tier], ["Brand to master", p.focus_brand], ["Monthly goal", p.monthly_goal ? "$" + Number(p.monthly_goal).toLocaleString("en-US") : ""], ["Laptops per week", p.weekly_unit_target]];
@@ -1909,14 +1898,115 @@ function renderDash(){
   renderHome();
 }
 $("#db-next-go").addEventListener("click", () => goToItem(dash.data && dash.data.next && dash.data.next.key));
+/* ---------- the checklist board: every step as a box, details in a panel ---------- */
+const GUIDE = Object.fromEntries(TEMPLATE.map(t => [t.key, t.guide || null]));
+const pad2 = n => String(n).padStart(2, "0");
+function boxState(i, nextKey){
+  if(i.done) return ["done", "Done"];
+  if(i.by === "team" && i.overdue) return ["team", "Our team, almost there"];
+  if(i.overdue) return ["late", i.overdue_days > 0 ? `${i.overdue_days}d overdue` : "Due today"];
+  if(i.by === "team") return ["team", i.waiting_on ? "Our team, soon" : "Our team is on it"];
+  if(i.waiting_on) return ["wait", "Unlocks soon"];
+  if(i.key === nextKey) return ["next", i.due ? "Up next · due " + fmtDate(i.due).replace(/^\w+, /, "") : "Up next"];
+  return ["todo", i.due ? "Due " + fmtDate(i.due).replace(/^\w+, /, "") : "To do"];
+}
+function renderBoard(d){
+  const wrap = $("#db-sections"); wrap.innerHTML = "";
+  const nextKey = d.next && d.next.key;
+  let n = 0;
+  for(const sec of d.sections){
+    const row = el("section", "bsec" + (sec.status === "complete" ? " complete" : "")); row.id = "sec-" + sec.n;
+    const h = document.createElement("header");
+    const num = el("span", "bs-num", sec.status === "complete" ? "✓" : String(sec.n));
+    const tt = el("div", "bs-t"); tt.append(el("h3", null, sec.title), el("span", "n", `${sec.done} of ${sec.total}`));
+    const bar = el("span", "bs-bar"); const bi = el("i"); bi.style.width = Math.round(sec.done / sec.total * 100) + "%"; bar.append(bi);
+    h.append(num, tt, bar); row.append(h);
+    const grid = el("div", "boxes");
+    for(const i of d.items.filter(x => x.section === sec.n)){
+      n++;
+      const [st, label] = boxState(i, nextKey), g = GUIDE[i.key];
+      const b = el("button", "box " + st + (dash.justDone === i.key ? " just" : "")); b.type = "button"; b.id = "box-" + i.key;
+      b.setAttribute("aria-label", `Step ${n}: ${i.title}. ${label}`);
+      const top = el("span", "bx-top"); top.append(el("span", "bx-n", pad2(n)), el("span", "bx-ic", st === "done" ? "✓" : st === "late" ? "!" : st === "team" ? "" : ""));
+      if(st === "team"){ const ic = top.lastChild; ic.innerHTML = '<svg viewBox="0 0 64 64"><use href="#i-mark"/></svg>'; }
+      b.append(top, el("span", "bx-title", i.title));
+      const foot = el("span", "bx-foot"); foot.append(el("span", "bx-st", label));
+      if(g && g.time && !i.done && st !== "team") foot.append(el("span", "bx-time", g.time.split(" · ")[0]));
+      if(i.awaiting_reply) foot.append(el("span", "bx-q", "Reply soon"));
+      else if((i.comments || []).length && !i.done) foot.append(el("span", "bx-time", `💬 ${(i.comments || []).length}`));
+      b.append(foot);
+      b.addEventListener("click", () => openStep(i.key));
+      grid.append(b);
+    }
+    row.append(grid); wrap.append(row);
+  }
+}
+function stepIndex(key){ return dash.data.items.findIndex(x => x.key === key) + 1; }
+function openStep(key){
+  if(!dash.data || !dash.data.items.find(x => x.key === key)) return;
+  dash.openKey = key; dash.lastFocus = document.activeElement;
+  const dlg = $("#step-dlg"); dlg.hidden = false; $("#step-bg").hidden = false;
+  document.body.classList.add("dlg-open");
+  requestAnimationFrame(() => { dlg.classList.add("open"); $("#step-bg").classList.add("open"); });
+  renderStep(true);
+}
+function closeStep(){
+  if(!dash.openKey) return;
+  dash.openKey = null; dash.survey = false;
+  const dlg = $("#step-dlg"); dlg.classList.remove("open"); $("#step-bg").classList.remove("open");
+  document.body.classList.remove("dlg-open");
+  setTimeout(() => { if(!dash.openKey){ dlg.hidden = true; $("#step-bg").hidden = true; } }, 260);
+  if(dash.lastFocus && dash.lastFocus.focus) dash.lastFocus.focus({ preventScroll:true });
+}
+function renderStep(first){
+  const d = dash.data, i = d.items.find(x => x.key === dash.openKey); if(!i) return closeStep();
+  const g = GUIDE[i.key] || {}, sec = d.sections.find(s => s.n === i.section), idx = stepIndex(i.key);
+  const box = $("#step-body"), keep = box.scrollTop; box.innerHTML = "";
+  const [st, label] = boxState(i, d.next && d.next.key);
+  const head = el("header", "sd-head");
+  head.append(el("span", "sd-k", `Step ${idx} of ${d.total} · ${sec ? sec.title : ""}`));
+  const h = el("h2", "sd-title", i.title); h.id = "sd-title"; h.tabIndex = -1; head.append(h);
+  const chips = el("div", "sd-chips");
+  chips.append(el("span", "sd-chip " + st, i.done ? itemChip(i)[1] : label));
+  if(g.time) chips.append(el("span", "sd-chip", "⏱ " + g.time));
+  if(i.by === "team") chips.append(el("span", "sd-chip team", "Done by our team"));
+  head.append(chips); box.append(head);
+  if(g.why){ const w = el("p", "sd-why"); w.append(el("b", null, "Why it matters  "), document.createTextNode(g.why)); box.append(w); }
+  if(g.steps && g.steps.length){
+    box.append(el("h3", "sd-h", i.by === "team" ? "What happens" : "How to do it"));
+    const ol = el("ol", "sd-steps"); g.steps.forEach(t => ol.append(el("li", null, t))); box.append(ol);
+  }
+  const act = el("div", "sd-act"); act.append(itemNode(i)); box.append(act);
+  // footer: mark done / next step
+  const foot = $("#step-foot"); foot.innerHTML = "";
+  const cb = act.querySelector('input[type=checkbox]');
+  const canTick = cb && !cb.disabled && !(i.input && !i.done && i.input.type !== "survey");
+  if(!i.done && canTick){
+    const b = el("button", "btn sd-done", "Mark as done ✓"); b.type = "button";
+    b.addEventListener("click", () => { b.disabled = true; b.textContent = "Saving…"; cb.checked = true; cb.dispatchEvent(new Event("change")); });
+    foot.append(b);
+  }
+  if(i.done){
+    const nx = d.items.find(x => !x.done && x.by === "student" && !x.waiting_on && x.key !== i.key);
+    foot.append(el("span", "sd-ok", dash.justDone === i.key ? "Nice work! Step done." : "This step is done."));
+    if(nx){ const b = el("button", "btn sd-next", "Next step →"); b.type = "button"; b.title = nx.title; b.addEventListener("click", () => openStep(nx.key)); foot.append(b); }
+    if(cb && !cb.disabled){ const u = el("button", "linkbtn", "Undo"); u.type = "button"; u.addEventListener("click", () => { cb.checked = false; cb.dispatchEvent(new Event("change")); }); foot.append(u); }
+  }
+  foot.hidden = !foot.childNodes.length;
+  // prev / next arrows
+  $("#step-prev").disabled = idx <= 1; $("#step-next").disabled = idx >= d.total;
+  if(first){ box.scrollTop = 0; setTimeout(() => h.focus({ preventScroll:true }), 60); } else box.scrollTop = keep;
+}
+$("#step-close").addEventListener("click", closeStep);
+$("#step-bg").addEventListener("click", closeStep);
+$("#step-prev").addEventListener("click", () => { const k = stepIndex(dash.openKey); if(k > 1) openStep(dash.data.items[k - 2].key); });
+$("#step-next").addEventListener("click", () => { const k = stepIndex(dash.openKey); if(k < dash.data.total) openStep(dash.data.items[k].key); });
+document.addEventListener("keydown", e => { if(e.key === "Escape" && dash.openKey) closeStep(); });
+
 function goToItem(key){
   if(!key) return;
-  const it = dash.data && dash.data.items.find(x => x.key === key);
-  if(it && dash.secOpen && !dash.secOpen.has(it.section)){ dash.secOpen.add(it.section); dash.animSec = it.section; renderDash(); }
   show("dashboard");
-  const r = document.getElementById("item-" + key); if(!r) return;
-  r.scrollIntoView({ block:"center" }); r.classList.add("flash"); setTimeout(() => r.classList.remove("flash"), 1600);
-  const f = r.querySelector(".inp input, .inp select, input[type=checkbox]:not(:disabled)"); if(f) f.focus({ preventScroll:true });
+  openStep(key);
 }
 const JOURNEY = [
   { t:"Business set up", s:[1,2,3] }, { t:"Logo + website", s:[4] }, { t:"eBay + Facebook", s:[5] },
